@@ -62,8 +62,14 @@ Run on Android, iOS, and web, recording each platform actually tested:
   offline artwork. Check that decorations do not receive focus or obscure controls, line markers, arrivals,
   or service messages. Changing appearance must preserve the search selection and expanded favorite;
   leaving this theme removes the decorated panels. Developer Tools uses the palette without a panel.
-- In Settings, verify 允許通知 is off/disabled, explains 通知功能尚未開放, and never requests
-  permission. Check radio labels/checked states with a screen reader and web keyboard controls.
+- Rapidly change the theme, drag and release the native interval slider, then tap another
+  interval. On Android toggle notifications and change their scope while the save is pending.
+  Confirm each control shows the latest choice immediately, without a saving message, spoken
+  save confirmation, or layout shift from a status row. Reopen Settings and restart to check
+  the final values. Verify checked/selected values with a screen reader and web keyboard.
+- On Android deny the notification permission and check the error and actual switch state.
+  Retry with permission granted. With delayed writes, fail an older save after a newer tap
+  and confirm it cannot replace the latest selection or show an obsolete error.
 - With invalid/missing `appearance_preference`, expect system appearance. Simulate storage
   failures: read failure uses system with feedback; save failure keeps the session choice with
   feedback and allows reselecting to retry. Preserve `favorite_station_list` throughout.

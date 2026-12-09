@@ -68,7 +68,10 @@ with the star, magnifier and wheelchair symbols. Paper supplies the tab labels a
 indicators. AsyncStorage key `appearance_preference` stores the selected string
 independently of favorites. Missing/invalid values use `system`; read failures use system
 with feedback, and save failures keep the current session choice with retry guidance.
-Controls wait for the initial read and serialize changes while saving. Theme changes update
+Settings controls wait for their initial read. Subsequent edits update the controls immediately
+and save silently. Each preference finishes its active write and skips superseded choices.
+The Android notification switch and scope save together, then reload the actual settings and
+permission state. Theme changes update
 the existing navigation tree rather than remounting it. Settings is pushed from the Favorites
 header, preserving the expanded station underneath. Android notification settings are described below.
 

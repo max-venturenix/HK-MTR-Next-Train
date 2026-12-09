@@ -12,7 +12,7 @@ import FacilityPollingSettings from "../../component/FacilityPollingSettings";
 
 export default function SettingsScreen() {
     const {colors} = useTheme();
-    const {preference, ready, saving, error, setPreference} = useAppearance();
+    const {preference, ready, error, setPreference} = useAppearance();
     return <SafeAreaView edges={["left", "right", "bottom"]}
         style={[layout.screen, {backgroundColor: colors.background}]}>
         <LittleTwinStarsBackground/>
@@ -26,8 +26,8 @@ export default function SettingsScreen() {
                         {value: "dark", label: "深色"},
                         {value: "little-twin-stars", label: "Little Twin Stars（雙子星）"}] as const).map(({value, label}) => (
                         <TouchableRipple key={value} accessibilityRole="radio" accessibilityLabel={label}
-                            accessibilityState={{checked: preference === value, disabled: !ready || saving}}
-                            aria-checked={preference === value} disabled={!ready || saving}
+                            accessibilityState={{checked: preference === value, disabled: !ready}}
+                            aria-checked={preference === value} disabled={!ready}
                             onKeyDown={Platform.OS === "web" ? event => {
                                 if (event.nativeEvent.key === " ") {
                                     event.preventDefault();

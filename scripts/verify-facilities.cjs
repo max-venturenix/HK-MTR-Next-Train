@@ -720,5 +720,31 @@ async function verifySharedRequests() {
         console.log("Shared facility fetch and per-reader cancellation assertions passed.");
     } finally { axios.get = get; }
 }
-verifyRecoveryComparison().then(verifyAlerts).then(verifySharedRequests)
+async function verifyPreferenceWrites() {
+    const {latestPreferenceWriter} = require("../services/latestPreferenceWriter.ts");
+    const writes = [];
+    const writer = latestPreferenceWriter(value => new Promise((resolve, reject) => {
+        writes.push({value, resolve, reject});
+    }));
+    const first = writer.save(5);
+    await Promise.resolve();
+    const skipped = writer.save(10);
+    const last = writer.save(30);
+    let settled = false;
+    const reopened = writer.whenSettled().then(() => { settled = true; });
+    assert.deepEqual(writes.map(write => write.value), [5]);
+    writes[0].reject(new Error("superseded"));
+    await Promise.all([first, skipped]);
+    assert.deepEqual(writes.map(write => write.value), [5, 30]);
+    assert.equal(settled, false, "reopening waits for the latest pending write");
+    writes[1].reject(new Error("latest save failed"));
+    await assert.rejects(last, /latest save failed/);
+    await reopened;
+    const retry = writer.save(30);
+    await Promise.resolve();
+    writes[2].resolve();
+    await retry;
+    console.log("Latest preference, stale failure, reopen and retry assertions passed.");
+}
+verifyPreferenceWrites().then(verifyRecoveryComparison).then(verifyAlerts).then(verifySharedRequests)
     .catch(error => { console.error(error); process.exitCode = 1; });

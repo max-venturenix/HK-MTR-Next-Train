@@ -3,18 +3,33 @@ import {AppState, Linking, Platform, View} from "react-native";
 import {useFocusEffect} from "expo-router";
 import {Button, RadioButton, Switch, Text, TouchableRipple, useTheme} from "react-native-paper";
 import {getAlertSettings, setAlertSettings} from "../../services/facilityNotifications";
+import {latestPreferenceWriter} from "../../services/latestPreferenceWriter";
 import {AlertScope} from "../../data/facilityAlertMonitor";
 import {layout} from "../theme";
 
+type NotificationSettings = Awaited<ReturnType<typeof getAlertSettings>>;
+type Choice = Pick<NotificationSettings, "enabled" | "scope">;
+const writer = latestPreferenceWriter(({enabled, scope}: Choice) => setAlertSettings(enabled, scope));
+
 export default function FacilityNotificationSettings() {
     const {colors} = useTheme();
-    const [settings, setSettings] = useState<Awaited<ReturnType<typeof getAlertSettings>>>();
-    const [busy, setBusy] = useState(false);
+    const [settings, setSettings] = useState<NotificationSettings>();
     const [error, setError] = useState<string>();
-    const working = useRef(false);
+    const pending = useRef<Choice | undefined>(undefined);
+    const readVersion = useRef(0);
     const load = useCallback(async () => {
-        try { setSettings(await getAlertSettings()); }
-        catch { setError("無法讀取通知設定，請重試。"); }
+        if (pending.current) return; // The latest save will refresh permission and actual settings.
+        const version = ++readVersion.current;
+        try {
+            await writer.whenSettled();
+            const stored = await getAlertSettings();
+            if (version === readVersion.current) setSettings(stored);
+        } catch {
+            if (version === readVersion.current) {
+                setSettings(undefined);
+                setError(previous => previous ?? "無法讀取通知設定，請重試。");
+            }
+        }
     }, []);
     useFocusEffect(useCallback(() => {
         if (Platform.OS !== "android") return;
@@ -22,14 +37,24 @@ export default function FacilityNotificationSettings() {
         const subscription = AppState.addEventListener("change", state => { if (state === "active") void load(); });
         return () => subscription.remove();
     }, [load]));
-    const change = async (enabled: boolean, scope: AlertScope) => {
-        if (working.current) return;
-        working.current = true;
-        setBusy(true);
+    const change = async (update: (current: Choice) => Choice) => {
+        if (!settings) return;
+        const next = update(pending.current ?? settings);
+        ++readVersion.current;
+        pending.current = next;
+        setSettings({...settings, ...next});
         setError(undefined);
-        try { await setAlertSettings(enabled, scope); }
-        catch (reason) { setError(reason instanceof Error ? reason.message : "無法儲存通知設定，請重試。"); }
-        finally { await load(); working.current = false; setBusy(false); }
+        try {
+            await writer.save(next);
+        } catch (reason) {
+            if (pending.current === next) {
+                setError(reason instanceof Error ? reason.message : "無法儲存通知設定，請重試。");
+            }
+        }
+        if (pending.current === next) {
+            pending.current = undefined;
+            await load();
+        }
     };
     if (Platform.OS !== "android") return <View style={layout.section}>
         <Text variant="titleLarge" accessibilityRole="header">通知</Text>
@@ -38,12 +63,12 @@ export default function FacilityNotificationSettings() {
     return <View style={layout.section}>
         <Text variant="titleLarge" accessibilityRole="header">通知</Text>
         <TouchableRipple accessibilityRole="switch" accessibilityLabel="無障礙設施停用及恢復通知"
-            accessibilityState={{checked: settings?.enabled ?? false, disabled: !settings || busy}}
-            disabled={!settings || busy} onPress={() => void change(!settings?.enabled, settings?.scope ?? "favorites")}>
+            accessibilityState={{checked: settings?.enabled ?? false, disabled: !settings}}
+            disabled={!settings} onPress={() => void change(({enabled, scope}) => ({enabled: !enabled, scope}))}>
             <View style={[layout.heading, {minHeight: 64, backgroundColor: colors.surface, padding: 16, gap: 16}]}>
                 <Text variant="bodyLarge" style={layout.grow}>無障礙設施停用及恢復通知</Text>
                 <View pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-                    <Switch value={settings?.enabled ?? false} disabled={!settings || busy}/>
+                    <Switch value={settings?.enabled ?? false} disabled={!settings}/>
                 </View>
             </View>
         </TouchableRipple>
@@ -52,9 +77,9 @@ export default function FacilityNotificationSettings() {
         </Text>
         <Text variant="titleMedium">通知範圍</Text>
         <RadioButton.Group value={settings?.scope ?? "favorites"}
-            onValueChange={value => void change(settings?.enabled ?? false, value as AlertScope)}>
-            <RadioButton.Item label="收藏車站" value="favorites" disabled={!settings || busy} style={{minHeight: 56}}/>
-            <RadioButton.Item label="所有車站" value="all" disabled={!settings || busy} style={{minHeight: 56}}/>
+            onValueChange={value => void change(({enabled}) => ({enabled, scope: value as AlertScope}))}>
+            <RadioButton.Item label="收藏車站" value="favorites" disabled={!settings} style={{minHeight: 56}}/>
+            <RadioButton.Item label="所有車站" value="all" disabled={!settings} style={{minHeight: 56}}/>
         </RadioButton.Group>
         {settings?.scope === "favorites" && settings.empty && <Text variant="bodyMedium">
             你尚未收藏車站。新增收藏後，系統會開始監察該車站，首次檢查只記錄現有停用設施。
@@ -65,9 +90,8 @@ export default function FacilityNotificationSettings() {
                 contentStyle={{minHeight: 48}}>開啟 Android 設定</Button>
         </>}
         {settings && !settings.available && <Text variant="bodyMedium">背景檢查受限制，請檢查 Android 的電池及背景活動設定。</Text>}
-        {busy && <Text accessibilityLiveRegion="polite">正在更新通知設定…</Text>}
         {!settings && !error && <Text accessibilityLiveRegion="polite">正在讀取通知設定…</Text>}
         {error && <Text accessibilityRole="alert" style={{color: colors.error}}>{error}</Text>}
-        {error && <Button disabled={busy} onPress={() => { setError(undefined); void load(); }} contentStyle={{minHeight: 48}}>重新讀取設定</Button>}
+        {error && <Button onPress={() => { setError(undefined); void load(); }} contentStyle={{minHeight: 48}}>重新讀取設定</Button>}
     </View>;
 }

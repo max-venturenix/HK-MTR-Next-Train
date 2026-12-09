@@ -1,32 +1,32 @@
 import Slider from "@react-native-community/slider";
 import {useEffect, useRef, useState} from "react";
-import {AccessibilityInfo, Platform, View} from "react-native";
+import {Platform, View} from "react-native";
 import {Button, Text, TouchableRipple, useTheme} from "react-native-paper";
 import {setFacilityPollingInterval} from "../../services/facilityNotifications";
 import {defaultFacilityPollingInterval, facilityPollingIntervals, FacilityPollingInterval,
     getFacilityPollingInterval} from "../../services/facilityPollingInterval";
 import {layout} from "../theme";
+import {latestPreferenceWriter} from "../../services/latestPreferenceWriter";
 
 const labels = facilityPollingIntervals.map(String);
 const title = "設施資料更新頻率";
+const writer = latestPreferenceWriter(setFacilityPollingInterval);
 
 export default function FacilityPollingSettings() {
     const {colors} = useTheme();
     const [selected, setSelected] = useState<FacilityPollingInterval>(defaultFacilityPollingInterval);
     const [preview, setPreview] = useState<FacilityPollingInterval>();
     const [ready, setReady] = useState(false);
-    const [saving, setSaving] = useState(false);
     const [error, setError] = useState<string>();
-    const busy = useRef(false);
     const dragging = useRef(false);
-    const committed = useRef<FacilityPollingInterval | undefined>(undefined);
+    const requested = useRef<FacilityPollingInterval | undefined>(undefined);
 
     useEffect(() => {
         if (Platform.OS === "web") return;
         let mounted = true;
-        void getFacilityPollingInterval().then(interval => {
+        void writer.whenSettled().then(getFacilityPollingInterval).then(interval => {
             if (!mounted) return;
-            committed.current = interval;
+            requested.current = interval;
             setSelected(interval);
         }).catch(() => {
             if (mounted) setError("無法讀取更新頻率，請重新選擇以儲存設定。");
@@ -35,26 +35,20 @@ export default function FacilityPollingSettings() {
     }, []);
 
     const change = async (interval: FacilityPollingInterval) => {
-        if (!ready || busy.current) return;
+        if (!ready) return;
         setPreview(undefined);
-        if (interval === committed.current) return;
-        busy.current = true;
+        if (interval === requested.current) return;
+        requested.current = interval;
         setSelected(interval);
-        setSaving(true);
         setError(undefined);
         try {
-            await setFacilityPollingInterval(interval);
-            committed.current = interval;
-            AccessibilityInfo.announceForAccessibility(`已儲存，每 ${interval} 分鐘更新`);
+            await writer.save(interval);
         } catch {
-            committed.current = undefined;
+            requested.current = undefined;
             setError("無法套用更新頻率或背景排程，請重試。");
-        } finally {
-            busy.current = false;
-            setSaving(false);
         }
     };
-    const disabled = !ready || saving;
+    const disabled = !ready;
     const value = preview ?? selected;
 
     return <View style={layout.section}>
@@ -103,7 +97,6 @@ export default function FacilityPollingSettings() {
                 自動更新適用於設施頁面。{Platform.OS === "android" &&
                     "啟用設施通知後亦會按此頻率檢查。Android 可能延遲背景檢查；強制停止應用程式後，須重新開啟才會恢復。"}
             </Text>
-            {saving && <Text accessibilityLiveRegion="polite">正在儲存更新頻率…</Text>}
             {error && <>
                 <Text accessibilityRole="alert" style={{color: colors.error}}>{error}</Text>
                 <Button disabled={disabled} onPress={() => void change(selected)} contentStyle={layout.button}>重試</Button>
