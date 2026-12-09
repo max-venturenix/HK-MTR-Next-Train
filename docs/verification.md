@@ -2,6 +2,30 @@
 
 [Documentation index](../README.md#project-documentation)
 
+## Platform directions in facility notices
+
+For platform wording, run `node scripts/verify-facilities.cjs`. On a native build, compare
+the same numbered-platform notice in 設施 and on its station detail page. Check that the
+direction wraps with larger text. On Android, compare an outage and a recovery notification
+with the in-app location. 火炭 3號及4號月台 share 往金鐘方向. On a mixed-direction pair,
+each number should carry its own label. An explicitly supplied MTR direction takes precedence.
+At 九龍塘, an unqualified 2號月台 should show「東鐵綫往金鐘方向或觀塘綫往黃埔方向」.
+Check the same text in the app and in outage and recovery alerts. An explicitly named line
+should show only its own direction.
+
+On 2026-12-09 an Android API 36 emulator showed 上環「東面大堂和2號月台（往堅尼地城方向）」
+on the station screen and in the expanded outage notification. The main 設施 tab showed
+迪士尼「大堂和1號月台（往欣澳方向）」. A staged recovery with a saved platform-only location
+received the same 迪士尼 direction. At 130% text the expanded notification wrapped the
+destination and the collapsed Android preview abbreviated it.
+
+A separate controlled test on the running S26 Ultra API 36 AVD used an isolated Android
+user and a local XML feed. From an empty baseline, the 九龍塘 station screen and Android
+outage notification showed both line directions for platform 1. The same notice group
+included an explicitly named 觀塘綫 platform 2, which showed only 往黃埔方向. At 美孚,
+platform 2 showed both 屯馬綫往烏溪沙方向 and 荃灣綫往中環方向. Removing the fixture
+notices from the feed produced station recovery alerts with the same platform descriptions.
+
 ## Automated commands
 
 Run from the repository root after `npm ci`:

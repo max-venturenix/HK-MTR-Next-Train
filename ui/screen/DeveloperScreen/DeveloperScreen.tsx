@@ -6,6 +6,7 @@ import {Button, Divider, Icon, Text, TouchableRipple, useTheme} from "react-nati
 import {FacilityActivity, getFacilityActivity} from "../../../services/facilityActivityLog";
 import {sendTestNotification} from "../../../services/facilityNotifications";
 import {mtrStationInfo} from "../../../data/MTRStationInfo";
+import {formatPlatformDirections} from "../../../data/platformDirections";
 import {layout} from "../../theme";
 
 const stageLabels = {started: "Incomplete", requesting: "Incomplete", "feed-read": "Incomplete",
@@ -123,11 +124,18 @@ export default function DeveloperScreen() {
                         {item.stationsChecked !== undefined && <Text>Facility feed read · {item.stationsChecked} stations checked</Text>}
                         <Text>Notifications submitted · {item.notifications}</Text>
                         {item.facilities?.length === 0 && <Text>No relevant outage notices</Text>}
-                        {item.facilities?.map((facility, index) => <View key={index} style={{gap: 4}}>
-                            <Text variant="titleSmall">{mtrStationInfo[facility.stationCode]?.englishName ?? facility.stationCode} · {facility.english?.name || `Source text · ${facility.name}`}</Text>
-                            {!!(facility.english?.location || facility.location) && <Text>{facility.english?.location || `Source text · ${facility.location}`}</Text>}
-                            <Text style={{color: colors.onSurfaceVariant}}>{facility.english?.message || `Source text · ${facility.message}`}</Text>
-                        </View>)}
+                        {item.facilities?.map((facility, index) => {
+                            const field = (key: "name" | "location" | "message") => {
+                                if (facility.english?.[key]) return facility.english[key];
+                                const value = formatPlatformDirections(facility[key], facility.stationCode, facility.name + facility.location);
+                                return value === facility[key] ? `Source text · ${value}` : value;
+                            };
+                            return <View key={index} style={{gap: 4}}>
+                                <Text variant="titleSmall">{mtrStationInfo[facility.stationCode]?.englishName ?? facility.stationCode} · {field("name")}</Text>
+                                {!!(facility.location || facility.english?.location) && <Text>{field("location")}</Text>}
+                                <Text style={{color: colors.onSurfaceVariant}}>{field("message")}</Text>
+                            </View>;
+                        })}
                     </View>}
                 </View>;
             }}/>}

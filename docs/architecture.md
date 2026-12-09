@@ -95,6 +95,24 @@ Native apps request `https://tnews.mtr.com.hk/facility/outage.xml` through
 inside CDATA. Notices are grouped by station; the default accessibility filter includes
 MTR's AJ/VJ/HJ/MJ families. All facilities also includes escalators and unknown types.
 
+Numbered platforms in Traditional Chinese facility notices and Android outage/recovery alerts
+use the same offline lookup in `data/json/platform_directions.json`. Its keys are the outage
+station code and physical platform number. At 九龍塘 and 美孚 both lines reuse numbers 1 and 2,
+so a third key identifies the line. When the notice leaves the line unclear, the app and
+Android alerts list each matching line and its direction, joined by「或」. Missing entries retain MTR's wording.
+Platforms that share a direction can share one label, e.g. 火炭「3號及4號月台（往金鐘方向）」.
+Arrival-only and reserve platforms carry their role. The app formats the text for display and
+keeps the original location in the alert baseline so saved recoveries also use the current lookup.
+
+Update the bundled table when a station opens, a platform is renumbered, or its usual direction
+or boarding role changes. The initial reference was checked on 2026-12-09 using the
+[MTR Next Train dataset](https://data.gov.hk/tc-data/dataset/mtr-data2-nexttrain-data) and
+text station tables for branch services, termini and less frequently used platforms. For example,
+see [火炭](https://en.wikipedia.org/wiki/Fo_Tan_station#Station_layout),
+[羅湖](https://zh.wikipedia.org/wiki/羅湖站_(香港)) and
+[馬場](https://zh.wikipedia.org/wiki/馬場站_(香港)). A single train may terminate early.
+Use the usual passenger direction when maintaining the table. Facility refreshes need only the outage XML.
+
 The outage hook refreshes on focus/foreground return, on the selected interval while focused
 and active, and through manual refresh. Settings saves one of 1, 5, 10, 15 or 30 minutes under
 `facility_polling_interval`, separately from bookmarks and alert state. Missing or invalid values

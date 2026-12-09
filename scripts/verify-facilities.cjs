@@ -12,6 +12,40 @@ const notice = (id = "001", code = "DIH", type = "AJ3") => `<outagemessage id="$
 <location>Concourse</location><phonenumber>2928 2300</phonenumber></outagemessage>`;
 const xml = rows => `<outagemessages lastupdate="02-11-2026 14:11:39">${rows}<outagefacilities><outagefacility><id>001</id></outagefacility></outagefacilities></outagemessages>`;
 const feed = api.parseFacilityOutageFeed(xml(notice()));
+const {formatPlatformDirections} = require("../data/platformDirections.ts");
+const platformDirections = require("../data/json/platform_directions.json");
+const stations = require("../data/json/station_info.json");
+assert.deepEqual(Object.keys(platformDirections).sort(), Object.keys(stations).filter(Boolean).sort());
+for (const [station, input, expected] of [
+    ["FOT", "大堂和3號及4號月台", "大堂和3號及4號月台（往金鐘方向）"],
+    ["TIH", "1及2號月台", "1號月台（往柴灣方向）及2號月台（往堅尼地城方向）"],
+    ["FOT", "２至４號月台", "2號月台（往羅湖／落馬洲方向）及3號月台（往金鐘方向）及4號月台（往金鐘方向）"],
+    ["TKO", "一號月台", "一號月台（往寶琳／康城方向）"],
+    ["DIS", "B2及1號月台", "B2及1號月台（往欣澳方向）"],
+    ["DIS", "L1號升降機和月台", "L1號升降機和月台"],
+    ["TIH", "1號月台（往北角方向）", "1號月台（往北角方向）"],
+    ["TIH", "往北角方向的1號月台", "往北角方向的1號月台"],
+    ["TIH", "請前往1號月台", "請前往1號月台（往柴灣方向）"],
+    ["TIH", "請使用金鐘站3號月台", "請使用金鐘站3號月台（往柴灣方向）"],
+    ["TIH", "請使用金鐘站3號月台及4號月台", "請使用金鐘站3號月台（往柴灣方向）及4號月台（往中環方向）"],
+    ["KOT", "東鐵綫1號月台及觀塘線2號月台", "東鐵綫1號月台（往羅湖／落馬洲方向）及觀塘線2號月台（往黃埔方向）"],
+    ["MEF", "大堂和1號月台", "大堂和1號月台（屯馬綫往屯門方向或荃灣綫往荃灣方向）"],
+    ["KOT", "2號月台", "2號月台（東鐵綫往金鐘方向或觀塘綫往黃埔方向）"],
+    ["NOP", "4號月台", "4號月台（落客專用）"],
+    ["DIS", "9號月台", "9號月台"],
+    ["XYZ", "1號月台", "1號月台"]
+]) {
+    assert.equal(formatPlatformDirections(input, station), expected, input);
+    assert.equal(formatPlatformDirections(expected, station), expected, "direction is added once");
+}
+const platformNotice = {...feed.notices[0], stationCode: "MEF", name: "屯馬綫升降機", location: "大堂及2號月台",
+    message: "2號月台設施維修", alternative: "請使用1號月台升降機", remarks: "2號月台"};
+const displayed = groupFacilityOutages([platformNotice], false, "", "MEF")[0].data[0];
+assert.equal(displayed.location, "大堂及2號月台（往烏溪沙方向）");
+assert.equal(displayed.message, "2號月台（往烏溪沙方向）設施維修");
+assert.equal(displayed.alternative, "請使用1號月台（往屯門方向）升降機");
+assert.equal(displayed.remarks, "2號月台（往烏溪沙方向）");
+assert.equal(platformNotice.location, "大堂及2號月台");
 assert.equal(feed.notices.length, 1);
 assert.equal(feed.notices[0].name, "升降機");
 assert.equal(feed.notices[0].message, "維修");
@@ -215,7 +249,7 @@ async function verifyAlerts() {
     assert.equal(registered, true);
     assert.equal(deliveries.length, 0, "first check is silent");
     notices[0] = {...notices[0], english: bilingualFeed.notices[0].english};
-    const second = {...feed.notices[0], id: "2", facilityId: "2"};
+    const second = {...feed.notices[0], id: "2", facilityId: "2", location: "大堂及3號月台"};
     const third = {...second, id: "3", facilityId: "3"};
     notices.push(second, third);
     await Promise.all([task(), task()]);
@@ -228,6 +262,7 @@ async function verifyAlerts() {
     assert.equal(deliveries.length, 1, "overlapping checks produce one station alert");
     assert.equal(deliveries[0].data.stationCode, "DIH");
     assert.ok(deliveries[0].body.includes("、"), "multiple facilities share one notification");
+    assert.ok(deliveries[0].body.includes("大堂及3號月台（往屯門方向）"));
     notices = notices.map(row => ({...row, id: "changed", updatedAt: "2030-01-01", message: "Changed"}));
     await monitor.initializeFacilityNotifications();
     assert.equal(deliveries.length, 1, "wording/timestamp changes and restart stay silent");
@@ -248,6 +283,7 @@ async function verifyAlerts() {
     assert.equal(deliveries.at(-1).data.kind, "facility-recovery");
     assert.equal(deliveries.at(-1).title, "鑽石山站無障礙設施已恢復服務");
     assert.ok(deliveries.at(-1).body.includes("升降機（Concourse）"));
+    assert.ok(deliveries.at(-1).body.includes("大堂及3號月台（往屯門方向）"), "saved source location gains a direction on recovery");
     assert.ok(deliveries.at(-1).body.endsWith("已恢復服務。"));
     assert.equal(history()[0].notifications, 1);
     await task();
@@ -462,6 +498,20 @@ async function verifyAlerts() {
         global.clearInterval = clearIntervalOriginal;
     }
     console.log("Intervals, scheduler switches, idempotence, repair, obsolete callbacks, timeout and foreground checks passed.");
+    favorites = ["KOT"];
+    notices = [];
+    await monitor.setAlertSettings(true, "favorites");
+    notices = [{...feed.notices[0], stationCode: "KOT", location: "大堂及1號月台"}];
+    const interchangeLocation = "大堂及1號月台（東鐵綫往羅湖／落馬洲方向或觀塘綫往調景嶺方向）";
+    assert.equal(groupFacilityOutages(notices, true)[0].data[0].location, interchangeLocation);
+    await monitor.initializeFacilityNotifications();
+    assert.equal(deliveries.at(-1).data.kind, "facility-outage");
+    assert.ok(deliveries.at(-1).body.includes(interchangeLocation));
+    notices = [];
+    await monitor.initializeFacilityNotifications();
+    assert.equal(deliveries.at(-1).data.kind, "facility-recovery");
+    assert.ok(deliveries.at(-1).body.includes(interchangeLocation));
+    await monitor.setAlertSettings(false, "all");
     console.log("Android monitor baselines, grouping, deduplication, failures, scope, permission and cancellation assertions passed.");
 }
 async function verifyRecoveryComparison() {

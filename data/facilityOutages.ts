@@ -1,5 +1,6 @@
 import {mtrStationInfo} from "./MTRStationInfo";
 import {FacilityOutage} from "./type/FacilityOutage";
+import {formatPlatformDirections} from "./platformDirections";
 
 export function isAccessibleFacility(notice: FacilityOutage): boolean {
     return /^(AJ|VJ|HJ|MJ)/.test(notice.facilityType);
@@ -15,7 +16,9 @@ export function groupFacilityOutages(notices: FacilityOutage[], accessibleOnly: 
         if (search && ![notice.stationCode, station?.chineseName, station?.englishName]
             .some(value => value?.toLowerCase().includes(search))) continue;
         const rows = groups.get(notice.stationCode) ?? [];
-        rows.push(notice);
+        const format = (value: string) => formatPlatformDirections(value, notice.stationCode, notice.name + notice.location);
+        rows.push({...notice, name: format(notice.name), location: format(notice.location), message: format(notice.message),
+            alternative: format(notice.alternative), remarks: format(notice.remarks)});
         groups.set(notice.stationCode, rows);
     }
     return [...groups].sort(([a], [b]) => (mtrStationInfo[a]?.englishName ?? a)
