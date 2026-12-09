@@ -172,7 +172,7 @@ async function verifyAlerts() {
     const finished = [];
     const appState = {currentState: "background"};
     let granted = true;
-    let responseListener;
+    let responseListener, presentationHandler;
     let lastResponse = null;
     let responseRemoved = false;
     const deliveries = [];
@@ -232,7 +232,7 @@ async function verifyAlerts() {
             getLastNotificationResponseAsync: async () => lastResponse,
             clearLastNotificationResponseAsync: async () => {},
             AndroidImportance: {HIGH: 4},
-            SchedulableTriggerInputTypes: {TIME_INTERVAL: "timeInterval"}, setNotificationHandler: () => {},
+            SchedulableTriggerInputTypes: {TIME_INTERVAL: "timeInterval"}, setNotificationHandler: handler => { presentationHandler = handler; },
             setNotificationChannelAsync: async (_, options) => {
                 assert.equal(Object.hasOwn(options, "sound"), false,
                     "omit channel sound to use Android's default without a missing custom-sound error");
@@ -247,7 +247,7 @@ async function verifyAlerts() {
         "../api/FacilityOutageApi": {InvalidFacilityFeedError: api.InvalidFacilityFeedError, getFacilityOutages: async signal => {
             fetches++;
             if (blockedRequest) return new Promise((resolve, reject) => {
-                blockedRequest(signal);
+                blockedRequest(signal, resolve);
                 signal.addEventListener("abort", () => reject(new Error("Aborted")), {once: true});
             });
             if (invalidFeed) throw new api.InvalidFacilityFeedError("Invalid XML");
@@ -263,8 +263,12 @@ async function verifyAlerts() {
     try { monitor = require("../services/facilityNotifications.android.ts"); }
     finally { Module._load = originalLoad; }
     const history = () => JSON.parse(historyStore.get("facility_activity_log_v1") ?? "[]");
+    assert.deepEqual(await presentationHandler.handleNotification(), {shouldPlaySound: true,
+        shouldShowBanner: true, shouldShowList: true, shouldSetBadge: false});
     await monitor.setAlertSettings(true, "favorites");
-    assert.equal(history().length, 0, "settings checks do not enter background history");
+    assert.equal(history().length, 1, "settings checks enter foreground history");
+    assert.equal(history()[0].origin, "foreground");
+    assert.equal(history()[0].trigger, "settings");
     assert.equal(registered, true);
     assert.equal(deliveries.length, 0, "first check is silent");
     notices[0] = {...notices[0], english: bilingualFeed.notices[0].english};
@@ -272,7 +276,7 @@ async function verifyAlerts() {
     const third = {...second, id: "3", facilityId: "3"};
     notices.push(second, third);
     await Promise.all([task(), task()]);
-    assert.equal(history().length, 2);
+    assert.equal(history().length, 3);
     assert.equal(history()[0].stage, "success");
     assert.equal(history()[0].facilities.length, 3);
     assert.deepEqual(history()[0].facilities[0].english, bilingualFeed.notices[0].english);
@@ -285,7 +289,8 @@ async function verifyAlerts() {
     notices = notices.map(row => ({...row, id: "changed", updatedAt: "2030-01-01", message: "Changed"}));
     await monitor.initializeFacilityNotifications();
     assert.equal(deliveries.length, 1, "wording/timestamp changes and restart stay silent");
-    assert.equal(history().length, 2, "foreground resume does not enter history");
+    assert.equal(history().length, 4, "foreground startup enters history");
+    assert.equal(history()[0].trigger, "startup");
     const before = stored;
     failFetch = true;
     assert.equal(await task(), 2);
@@ -508,6 +513,7 @@ async function verifyAlerts() {
         foregroundTick();
         await monitor.getAlertSettings();
         assert.equal(fetches, beforeTick + 1);
+        assert.equal(history()[0].trigger, "monitor");
         await monitor.setAlertSettings(false, "all");
         assert.equal(timerCleared, true);
         assert.equal(alarmOptions, undefined);
@@ -516,6 +522,97 @@ async function verifyAlerts() {
         global.setInterval = setIntervalOriginal;
         global.clearInterval = clearIntervalOriginal;
     }
+    // All foreground callers share the same serialized feed and alert comparison.
+    const countBeforeDisabled = deliveries.length;
+    for (const trigger of ["focus", "manual", "interval", "resume"]) {
+        const result = await monitor.getForegroundFacilityOutages(undefined, trigger);
+        assert.deepEqual(result.notices, notices);
+        assert.equal(history()[0].origin, "foreground");
+        assert.equal(history()[0].trigger, trigger);
+        assert.equal(history()[0].stage, "success");
+        assert.equal(history()[0].reason, "通知監察已關閉");
+    }
+    assert.equal(deliveries.length, countBeforeDisabled);
+    await monitor.setAlertSettings(true, "favorites");
+    await monitor.setFacilityPollingInterval(15);
+    const freshOutage = {...feed.notices[0], id: "foreground", facilityId: "foreground"};
+    notices = [freshOutage];
+    const countBeforeOutage = deliveries.length;
+    const fetchesBeforeOverlap = fetches;
+    await Promise.all([monitor.getForegroundFacilityOutages(undefined, "focus"),
+        monitor.getForegroundFacilityOutages(undefined, "manual"), task()]);
+    assert.equal(fetches, fetchesBeforeOverlap + 2, "foreground callers share one fetch; background runs serialize");
+    assert.equal(deliveries.length, countBeforeOutage + 1);
+    assert.equal(deliveries.at(-1).data.kind, "facility-outage");
+    notices = [];
+    await monitor.getForegroundFacilityOutages(undefined, "interval");
+    assert.equal(deliveries.at(-1).data.kind, "facility-recovery");
+    notices = [freshOutage];
+    failStation = "DIH";
+    const validFeed = await monitor.getForegroundFacilityOutages();
+    assert.deepEqual(validFeed.notices, notices, "notification failure still returns a valid feed");
+    assert.equal(history()[0].stage, "failed");
+    failStation = undefined;
+    const beforeRetry = deliveries.length;
+    await monitor.getForegroundFacilityOutages();
+    assert.equal(deliveries.length, beforeRetry + 1, "failed foreground event retries");
+    granted = false;
+    notices = [];
+    const stateBeforeDenied = stored;
+    await monitor.getForegroundFacilityOutages();
+    assert.equal(stored, stateBeforeDenied);
+    assert.equal(history()[0].reason, "通知權限未開啟");
+    granted = true;
+    failLog = true;
+    await monitor.getForegroundFacilityOutages();
+    failLog = false;
+    failFetch = true;
+    const stateBeforeOffline = stored;
+    await assert.rejects(monitor.getForegroundFacilityOutages());
+    assert.equal(stored, stateBeforeOffline);
+    assert.equal(history()[0].reason, "API 請求失敗");
+    failFetch = false;
+    invalidFeed = true;
+    await assert.rejects(monitor.getForegroundFacilityOutages());
+    assert.equal(history()[0].reason, "設施資料格式無效");
+    invalidFeed = false;
+    failSchedule = true;
+    await assert.rejects(monitor.setFacilityPollingInterval(5));
+    notices = [{...freshOutage, facilityId: "outside-scope", stationCode: "XYZ"}];
+    const beforeOutOfScope = deliveries.length;
+    await monitor.getForegroundFacilityOutages();
+    assert.equal(deliveries.length, beforeOutOfScope, "screen fetch respects favorites during scheduling failure");
+    notices = [freshOutage];
+    await monitor.getForegroundFacilityOutages();
+    assert.equal(deliveries.at(-1).data.kind, "facility-outage", "scheduling failure does not block foreground alerts");
+    failSchedule = false;
+    await monitor.setFacilityPollingInterval(15);
+    const firstReader = new AbortController();
+    let release, sharedSignal;
+    const fetching = new Promise(resolve => { blockedRequest = (signal, finish) => {
+        sharedSignal = signal; release = finish; resolve();
+    }; });
+    const firstRead = monitor.getForegroundFacilityOutages(firstReader.signal);
+    const otherRead = monitor.getForegroundFacilityOutages();
+    await fetching;
+    firstReader.abort();
+    await assert.rejects(firstRead);
+    assert.equal(sharedSignal.aborted, false, "canceling one reader preserves the other");
+    release({notices: []});
+    await otherRead;
+    blockedRequest = undefined;
+    const canceledReader = new AbortController();
+    const cancelStarted = new Promise(resolve => { blockedRequest = signal => { sharedSignal = signal; resolve(); }; });
+    const canceledRead = monitor.getForegroundFacilityOutages(canceledReader.signal);
+    await cancelStarted;
+    canceledReader.abort();
+    await assert.rejects(canceledRead);
+    await monitor.getAlertSettings();
+    assert.equal(sharedSignal.aborted, true);
+    assert.equal(history()[0].reason, "Foreground request canceled");
+    blockedRequest = undefined;
+    await monitor.setAlertSettings(false, "all");
+    console.log("Foreground origins/triggers, notifications/retries, permissions, failures and independent cancellation passed.");
     console.log("Intervals, scheduler switches, idempotence, repair, obsolete callbacks, timeout and foreground checks passed.");
     favorites = ["KOT"];
     notices = [];

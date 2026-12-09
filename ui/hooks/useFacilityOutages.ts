@@ -1,7 +1,8 @@
 import {useCallback, useRef, useState} from "react";
 import {AppState, Platform} from "react-native";
 import {useFocusEffect} from "expo-router";
-import {getFacilityOutages} from "../../api/FacilityOutageApi";
+import {getForegroundFacilityOutages} from "../../services/facilityNotifications";
+import {FacilityActivity} from "../../services/facilityActivityLog";
 import {retryAfter} from "../../api/MTRApi";
 import {FacilityOutageFeed} from "../../data/type/FacilityOutage";
 import {defaultFacilityPollingInterval, getFacilityPollingInterval} from "../../services/facilityPollingInterval";
@@ -23,14 +24,14 @@ export function useFacilityOutages() {
             pending = undefined;
             setRefreshing(false);
         };
-        const refresh = (): Promise<void> => {
+        const refresh = (trigger: FacilityActivity["trigger"] = "manual"): Promise<void> => {
             if (!active || AppState.currentState !== "active" || Date.now() < cooldown.current) return Promise.resolve();
             if (pending) return pending;
             const id = ++generation;
             controller = new AbortController();
             const signal = controller.signal;
             setRefreshing(true);
-            pending = getFacilityOutages(signal).then(value => {
+            pending = getForegroundFacilityOutages(signal, trigger).then(value => {
                 if (!active || id !== generation) return;
                 setFeed(value);
                 setError(undefined);
@@ -43,14 +44,14 @@ export function useFacilityOutages() {
             });
             return pending;
         };
-        refreshRef.current = refresh;
-        void refresh();
+        refreshRef.current = () => refresh();
+        void refresh("focus");
         let timer: ReturnType<typeof setInterval> | undefined;
         void getFacilityPollingInterval().catch(() => defaultFacilityPollingInterval).then(interval => {
-            if (active) timer = setInterval(() => void refresh(), interval * 60000);
+            if (active) timer = setInterval(() => void refresh("interval"), interval * 60000);
         });
         const subscription = AppState.addEventListener("change", state => {
-            if (state === "active") void refresh();
+            if (state === "active") void refresh("resume");
             else cancel();
         });
         return () => {

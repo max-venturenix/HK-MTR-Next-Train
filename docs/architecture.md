@@ -23,7 +23,7 @@ Web uses a centered content column of at most 720 units.
 | `/search` | SelectStationScreen | Select line/station and view arrivals |
 | `/favorites` | Redirect | Compatibility redirect to `/` |
 | `/settings` | SettingsScreen | Appearance preference, Android facility alerts, version and credit |
-| `/dev` | DeveloperScreen | English developer tools, Android notification tests and the latest 30 background runs |
+| `/dev` | DeveloperScreen | English developer tools, Android notification tests and the latest 30 foreground/background facility runs |
 | `/station/[stationCode]` | NextTrainByStationScreen | Arrivals and favorite toggle |
 | `/facilities` | FacilityOutageScreen | Facility notices or official-site web fallback |
 | `/station/[stationCode]/facilities` | FacilityOutageScreen | Station-scoped facility notices |
@@ -148,7 +148,7 @@ remain readable. Existing `favorite_station_list` remains a JSON string array. S
 writes invalidate removed stations' baselines. Newly monitored stations silently establish
 baselines on their first successful check. Re-enabling alerts starts fresh baselines.
 The Android service serializes preference changes, bookmark invalidation and checks.
-Foreground startup/resume reconciles registration and checks enabled alerts. An active-app
+Foreground startup/resume reconciles registration and checks enabled alerts. Facilities-screen focus, manual and automatic refreshes also check enabled alerts, independent of background registration success. An active-app
 timer follows the same interval even outside the Facilities screen.
 
 The existing XML parser and AJ/VJ/HJ/MJ classifier supply observations. Station/facility ID
@@ -180,14 +180,23 @@ A normal Favorites gear tap opens Settings; long press or its named accessibilit
 `/dev`. Both preserve the Favorites screen underneath. Settings reads the version from
 `Constants.expoConfig.version` and shows `Development by Max Wong`.
 
-Android's background callbacks write `facility_activity_log_v1`, separate from alert
+Android's foreground facility coordinator and background callbacks write `facility_activity_log_v1`, separate from alert
 preferences and baselines. Each run persists start, request and parsed-feed stages, followed by
 success, skip or failure. Entries retain the monitored scope, API-call indicator, station count,
 accessible outage details and successfully submitted notification count. New runs also record the
 requested interval and scheduler. API request failures,
 invalid feeds and post-feed processing failures have distinct reasons. An unfinished entry shows
-its last recorded stage. Diagnostic write failures do not change monitor outcomes. Foreground
-startup/resume checks, setting changes and notification tests do not create background records.
+its last recorded stage. Diagnostic write failures do not change monitor outcomes. Foreground runs record an origin and
+trigger (startup, resume, monitor timer, settings, screen focus, manual refresh or screen interval).
+Legacy records without an origin are displayed as background. Notification tests do not create records.
+
+Foreground screen and monitor callers share an in-flight run with independent cancellation; the last
+reader leaving cancels the request. Fetches and alert comparisons use the same serialization queue as
+background checks and preference changes, preventing older observations from overwriting newer ones.
+Screen refreshes fetch and log even with alerts off or permission denied, without changing baselines.
+Valid feeds remain available to the screen when notification processing fails; failed events retry
+on a later check. The existing Android banner/sound handler presents foreground alerts using the
+same channel, scope and silent initial baseline as background alerts.
 
 History retains up to 30 runs regardless of age and is pruned when runs are saved. The viewer reads
 without writing, orders runs newest first and renders Hong Kong timestamps. It reads on focus,
@@ -196,7 +205,7 @@ foreground. It never requests the facility feed. No entries can be recovered
 from before installation of this logging feature. Notification tests retain their existing
 Android behavior, while iOS/web explain Android availability.
 
-The Developer Tools screen uses English labels and diagnostics. Background runs initially show
+The Developer Tools screen uses English labels and diagnostics. Facility runs initially show foreground/background origin alongside
 a Hong Kong date, time and short outcome. Tapping a row expands its saved details, with one row
 open at a time. Local refresh preserves the expanded run until it is evicted. New records retain
 MTR's English facility text alongside the existing fields. Older records fall back to labeled

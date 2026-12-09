@@ -11,6 +11,7 @@ import {mtrStationInfo} from "../data/MTRStationInfo";
 import {facilityPlatformLine, formatPlatformDirections} from "../data/platformDirections";
 import {AlertScope, compareFacilityAlerts, FacilityAlertState, initialAlertState, retainAlertStations} from "../data/facilityAlertMonitor";
 
+import {FacilityOutageFeed} from "../data/type/FacilityOutage";
 import {isAccessibleFacility} from "../data/facilityOutages";
 import {FacilityActivity, saveFacilityActivity} from "./facilityActivityLog";
 import {FacilityPollingInterval, getFacilityPollingInterval, saveFacilityPollingInterval} from "./facilityPollingInterval";
@@ -125,7 +126,8 @@ async function reconcileSchedule(enabled: boolean, interval: FacilityPollingInte
     if (!await TaskManager.isTaskRegisteredAsync(taskName)) throw schedulingError();
 }
 
-async function check(state: FacilityAlertState, activity?: FacilityActivity, signal?: AbortSignal) {
+async function check(state: FacilityAlertState, activity?: FacilityActivity, signal?: AbortSignal,
+    suppliedFeed?: FacilityOutageFeed) {
     const progress = async (update: Partial<FacilityActivity>) => {
         if (activity) {
             Object.assign(activity, update);
@@ -136,7 +138,8 @@ async function check(state: FacilityAlertState, activity?: FacilityActivity, sig
         if (signal?.aborted) throw new Error("Background check timed out");
     };
     ensureRunning();
-    if (!state.enabled || !(await permitted())) {
+    const canNotify = state.enabled && await permitted();
+    if (!canNotify && !suppliedFeed) {
         await progress({stage: "skipped", reason: !state.enabled ? "通知監察已關閉" : "通知權限未開啟"});
         return;
     }
@@ -146,8 +149,8 @@ async function check(state: FacilityAlertState, activity?: FacilityActivity, sig
     }
     const favorites = await getFavoriteStations();
     ensureRunning();
-    await progress({stage: "requesting", apiCalled: true});
-    const feed = await getFacilityOutages(signal).catch(error => {
+    if (!suppliedFeed) await progress({stage: "requesting", apiCalled: true});
+    const feed = suppliedFeed ?? await getFacilityOutages(signal).catch(error => {
         cooldown = retryAfter(error);
         throw error;
     });
@@ -157,6 +160,11 @@ async function check(state: FacilityAlertState, activity?: FacilityActivity, sig
     await progress({stage: "feed-read", stationsChecked: monitored.length,
         facilities: feed.notices.filter(notice => monitored.includes(notice.stationCode) && isAccessibleFacility(notice))
             .map(({stationCode, name, location, message, english}) => ({stationCode, name, location, message, english}))});
+    if (!canNotify) {
+        await progress({stage: "success", reason: !state.enabled ? "通知監察已關閉" : "通知權限未開啟"});
+        return;
+    }
+    await channel();
     await compareFacilityAlerts(state, feed.notices, monitored, save, async (stationCode, facilities, event) => {
         ensureRunning();
         const name = Object.hasOwn(mtrStationInfo, stationCode) ? mtrStationInfo[stationCode].chineseName : stationCode;
@@ -179,7 +187,7 @@ async function check(state: FacilityAlertState, activity?: FacilityActivity, sig
 }
 const runBackground = (scheduler: "alarm" | "expo", signal?: AbortSignal, alarmId?: string) => serialize(async () => {
     const activity: FacilityActivity = {id: `${Date.now()}-${Math.random().toString(36).slice(2)}`,
-        startedAt: Date.now(), stage: "started", apiCalled: false, notifications: 0, scheduler};
+        startedAt: Date.now(), stage: "started", apiCalled: false, notifications: 0, scheduler, origin: "background"};
     await saveFacilityActivity(activity);
     try {
         const state = await read();
@@ -234,6 +242,73 @@ alarm?.registerHeadlessTask(async ({taskId, timeout}) => {
     else await onAlarm(taskId);
 });
 
+type ForegroundTrigger = NonNullable<FacilityActivity["trigger"]>;
+async function runForeground(trigger: ForegroundTrigger, signal?: AbortSignal) {
+    const activity: FacilityActivity = {id: `${Date.now()}-${Math.random().toString(36).slice(2)}`,
+        startedAt: Date.now(), stage: "started", apiCalled: false, notifications: 0, origin: "foreground", trigger};
+    let feed: FacilityOutageFeed | undefined;
+    await saveFacilityActivity(activity);
+    try {
+        if (signal?.aborted) throw new Error("Facility request canceled");
+        if (Date.now() < cooldown) {
+            activity.stage = "skipped";
+            activity.reason = "API 暫停接受請求";
+            return;
+        }
+        activity.stage = "requesting";
+        activity.apiCalled = true;
+        await saveFacilityActivity(activity);
+        feed = await getFacilityOutages(signal).catch(error => {
+            cooldown = retryAfter(error);
+            throw error;
+        });
+        activity.stage = "feed-read";
+        await saveFacilityActivity(activity);
+        const state = await read();
+        activity.scope = state.scope;
+        activity.interval = await getFacilityPollingInterval();
+        await check(state, activity, signal, feed);
+    } catch (error) {
+        activity.reason = signal?.aborted ? "Foreground request canceled" :
+            error instanceof InvalidFacilityFeedError ? "設施資料格式無效" :
+            activity.stage === "requesting" ? "API 請求失敗" :
+            activity.stage === "feed-read" ? "讀取設施資料後處理失敗" : "無法開始檢查";
+        activity.stage = signal?.aborted ? "skipped" : "failed";
+        // Rendering a valid feed does not depend on notification delivery or alert storage.
+        if (!feed) throw error;
+    } finally {
+        activity.finishedAt = Date.now();
+        await saveFacilityActivity(activity);
+    }
+    return feed;
+}
+let foregroundRequest: {controller: AbortController; promise: Promise<FacilityOutageFeed | undefined>; readers: number} | undefined;
+export function getForegroundFacilityOutages(signal?: AbortSignal, trigger: ForegroundTrigger = "manual") {
+    if (signal?.aborted) return Promise.reject(new Error("Facility request canceled"));
+    if (!foregroundRequest) {
+        const controller = new AbortController();
+        const request = {controller, readers: 0, promise: serialize(() => runForeground(trigger, controller.signal))};
+        foregroundRequest = request;
+        void request.promise.finally(() => {
+            if (foregroundRequest === request) foregroundRequest = undefined;
+        }).catch(() => {});
+    }
+    const request = foregroundRequest;
+    request.readers++;
+    let abort: () => void;
+    return new Promise<FacilityOutageFeed>((resolve, reject) => {
+        abort = () => reject(new Error("Facility request canceled"));
+        signal?.addEventListener("abort", abort);
+        void request.promise.then(feed => feed ? resolve(feed) : reject(new Error("Facility API cooldown in effect")), reject);
+    }).finally(() => {
+        signal?.removeEventListener("abort", abort);
+        if (--request.readers === 0 && foregroundRequest === request) {
+            foregroundRequest = undefined;
+            request.controller.abort();
+        }
+    });
+}
+
 export function stopFacilityForegroundChecks() {
     clearInterval(foregroundTimer);
     foregroundTimer = undefined;
@@ -247,9 +322,7 @@ function reconcileForeground(enabled: boolean, interval: FacilityPollingInterval
     foregroundTimer = setInterval(() => {
         if (foregroundPending || AppState.currentState !== "active") return;
         foregroundPending = true;
-        void serialize(async () => {
-            if (AppState.currentState === "active") await check(await read());
-        }).catch(error => console.warn("Facility monitor", error)).finally(() => { foregroundPending = false; });
+        void getForegroundFacilityOutages(undefined, "monitor").catch(error => console.warn("Facility monitor", error)).finally(() => { foregroundPending = false; });
     }, interval * 60000);
 }
 Notifications.setNotificationHandler({handleNotification: async () => ({shouldPlaySound: true,
@@ -275,8 +348,8 @@ export const setAlertSettings = (enabled: boolean, scope: AlertScope) => seriali
     await save(next);
     reconcileForeground(enabled, interval);
     await reconcileSchedule(enabled, interval);
-    if (!enabled) return;
-    try { await check(next); } catch { throw new Error("已啟用通知，暫時無法完成檢查，稍後會自動重試。"); }
+}).then(async () => {
+    if (enabled) await getForegroundFacilityOutages(undefined, "settings");
 });
 export const bookmarksChanged = () => serialize(async () => {
     const state = await read();
@@ -284,13 +357,15 @@ export const bookmarksChanged = () => serialize(async () => {
     const favorites = await getFavoriteStations();
     await save(retainAlertStations(state, favorites));
 });
-export const initializeFacilityNotifications = () => serialize(async () => {
+export const initializeFacilityNotifications = (trigger: "startup" | "resume" = "startup") => serialize(async () => {
     const state = await read();
     const interval = await getFacilityPollingInterval();
     reconcileForeground(state.enabled, interval);
     if (state.enabled) await channel();
     await reconcileSchedule(state.enabled, interval);
-    if (state.enabled) await check(state);
+    return state.enabled;
+}).then(async enabled => {
+    if (enabled) await getForegroundFacilityOutages(undefined, trigger);
 });
 export const setFacilityPollingInterval = (interval: FacilityPollingInterval) => serialize(async () => {
     const state = await read();

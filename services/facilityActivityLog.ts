@@ -8,6 +8,8 @@ export interface FacilityActivity {
     finishedAt?: number;
     scope?: AlertScope;
     interval?: FacilityPollingInterval;
+    origin?: "foreground" | "background";
+    trigger?: "startup" | "resume" | "monitor" | "settings" | "focus" | "manual" | "interval";
     scheduler?: "alarm" | "expo";
     stage: "started" | "requesting" | "feed-read" | "success" | "skipped" | "failed";
     apiCalled: boolean;

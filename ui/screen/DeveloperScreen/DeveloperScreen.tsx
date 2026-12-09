@@ -48,7 +48,7 @@ export default function DeveloperScreen() {
             setExpanded(current => history.some(row => row.id === current) ? current : undefined);
             setError(undefined);
         }
-        catch { setError("Unable to read background activity. Refresh to try again."); }
+        catch { setError("Unable to read facility activity. Refresh to try again."); }
         finally {
             reading.current = false;
             if (showLoading) setLoading(false);
@@ -81,7 +81,7 @@ export default function DeveloperScreen() {
     };
     return <SafeAreaView edges={["left", "right", "bottom"]} style={[layout.screen, {backgroundColor: colors.background}]}>
         {Platform.OS !== "android" ? <View style={layout.content}>
-            <Text variant="bodyLarge">Notification tests and background diagnostics require Android.</Text>
+            <Text variant="bodyLarge">Notification tests and facility diagnostics require Android.</Text>
         </View> : <FlatList data={rows} extraData={expanded} keyExtractor={item => item.id} contentContainerStyle={layout.content}
             ListHeaderComponent={<View style={layout.section}>
                 <Text variant="titleLarge" accessibilityRole="header">Notification tests</Text>
@@ -90,22 +90,23 @@ export default function DeveloperScreen() {
                 <Button mode="outlined" icon="bell-outline" contentStyle={layout.button}
                     loading={testDelay === 10} disabled={testDelay !== undefined} onPress={() => void test(10)}>Test notification in 10 seconds</Button>
                 {feedback && <Text accessibilityLiveRegion="polite">{feedback}</Text>}
-                <Text variant="titleLarge" accessibilityRole="header">Background activity · Latest 30 runs</Text>
+                <Text variant="titleLarge" accessibilityRole="header">Facility activity · Latest 30 runs</Text>
                 <Text variant="bodyMedium" style={{color: colors.onSurfaceVariant}}>
-                    Android may delay scheduled runs. All times are Hong Kong time (UTC+08:00).
+                    Foreground fetches and background checks are recorded. Android may delay scheduled runs. All times are Hong Kong time (UTC+08:00).
                 </Text>
                 <Button icon="reload" loading={loading} disabled={loading} contentStyle={layout.button}
                     onPress={() => void load()}>Refresh</Button>
                 {error && <Text accessibilityRole="alert" style={{color: colors.error}}>{error}</Text>}
             </View>}
-            ListEmptyComponent={!loading && !error ? <Text variant="bodyLarge">No background runs recorded.</Text> : undefined}
+            ListEmptyComponent={!loading && !error ? <Text variant="bodyLarge">No facility activity recorded.</Text> : undefined}
             renderItem={({item}) => {
                 const timestamp = hongKongTimestamp(item.startedAt);
-                const title = `${timestamp} · ${stageLabels[item.stage]}`;
+                const origin = item.origin === "foreground" ? "Foreground" : "Background";
+                const title = `${timestamp} · ${origin} · ${stageLabels[item.stage]}`;
                 const open = expanded === item.id;
                 return <View>
                     <Divider/>
-                    <TouchableRipple accessibilityRole="button" accessibilityLabel={`${timestamp}, ${stageLabels[item.stage]}`}
+                    <TouchableRipple accessibilityRole="button" accessibilityLabel={`${timestamp}, ${origin}, ${stageLabels[item.stage]}`}
                         accessibilityHint={open ? "Hide run details" : "Show run details"}
                         accessibilityState={{expanded: open}} onPress={() => setExpanded(open ? undefined : item.id)}>
                         <View style={[layout.heading, {paddingVertical: 16, minHeight: 56}]}>
@@ -116,6 +117,8 @@ export default function DeveloperScreen() {
                     {open && <View style={[layout.section, {paddingBottom: 16}]}>
                         <Text>{timestamp} (Hong Kong time)</Text>
                         <Text>{lastStageLabels[item.stage]}</Text>
+                        <Text>Origin · {origin}</Text>
+                        {item.trigger && <Text>Trigger · {item.trigger}</Text>}
                         {!!item.reason && <Text>{reasonLabels[item.reason] ?? item.reason}</Text>}
                         {item.scheduler && <Text>Scheduler · {item.scheduler === "alarm" ? "AlarmManager" : "Expo BackgroundTask"}</Text>}
                         {item.interval !== undefined && <Text>Requested interval · {item.interval} min</Text>}

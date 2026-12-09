@@ -2,7 +2,7 @@
   "expo": {
     "name": "MTR Next Train",
     "slug": "mtr-next-train",
-    "version": "2.5.1",
+    "version": "2.5.2",
     "orientation": "default",
     "icon": "./assets/ic_launcher.png",
     "userInterfaceStyle": "automatic",
@@ -18,7 +18,7 @@
         "backgroundColor": "#ffffff"
       },
       "package": "com.sps99133.mtrnexttrain",
-      "versionCode": 10
+      "versionCode": 11
     },
     "web": {
       "favicon": "./assets/favicon.png",
@@ -49,7 +49,8 @@
           "icon": "./assets/notification-icon.png"
         }
       ],
-      "react-native-background-fetch"
+      "react-native-background-fetch",
+      "expo-status-bar"
     ],
     "experiments": {
       "typedRoutes": true

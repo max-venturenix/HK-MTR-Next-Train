@@ -592,7 +592,7 @@ the bottom tab bar visible.
 - Enable monitoring, leave the app and force the registered WorkManager job. Reopen 開發者工具
   and verify a new background run with Hong Kong timestamp, scope, API outcome, station count,
   accessible outage details and notification count. A valid empty feed says 未有相關停用通告.
-- Reopening, resuming and refreshing the viewer must add no background run. Force an offline
+- Refreshing the viewer must not fetch the feed or add a run. Resuming with monitoring enabled records a foreground run. Force an offline
   execution, restore networking and retry. Verify failure then success and intact outage baselines.
 - Verify history across process restart and eviction when a 31st run is added. An interrupted run retains its
   last recorded stage. Empty history explains Android scheduling and when recording begins.
@@ -702,7 +702,7 @@ in `/tmp/mtr-sdk58-evidence/`. The locally debug-key-signed release-mode test AP
 - Runs start collapsed, newest first, with a Hong Kong time and short outcome. Tap to expand
   saved details, tap again to collapse, and open another row to close the previous row.
 - Refresh while a run is expanded. It stays open if retained, and closes when evicted.
-  Refreshing, opening and expanding must not call MTR or add background entries.
+  Refreshing, opening and expanding the viewer must not call MTR or add entries; enabled app-resume monitoring may independently record a foreground run.
 - If a background check saves a new entry or finishes saving its result after the screen opens,
   the list should reflect the change on its next automatic refresh without losing the expanded row.
 - The facility assertions reproduce a viewer reading an older snapshot while a background runtime
@@ -916,3 +916,68 @@ actually woke it.
   interval has a 48 dp tappable label as an alternative. Revisit the drag target when
   the native slider supports setting its touch height.
 - No iOS runtime, spoken screen-reader traversal, or physical Samsung device was tested.
+
+## Foreground facility activity and alerts
+
+- On Android, check startup/resume, enabled-settings checks, the active monitor timer, and
+  Facilities focus/manual/interval refreshes. Developer Tools shows origin, trigger, outcome,
+  feed details and notification counts, with Hong Kong timestamps and 30 combined records.
+- With alerts off or permission denied, screen refreshes still fetch/log but do not notify or
+  advance baselines. With alerts enabled, establish a silent baseline, add an accessible outage,
+  remove it, and restore it. Expect one station notification for each outage/recovery transition.
+- Overlap screen refreshes with monitoring/background work; verify no duplicate notifications.
+  Cancel one screen reader while another check runs, then cancel all readers; check independent
+  cancellation, retained stale UI and terminal cancellation diagnostics.
+- Inject offline/malformed feeds, notification rejection and diagnostic-storage failure. Keep
+  observations on invalid feeds; retain valid screen data on notification failure and retry only
+  failed events. Background scheduling failure must not disable screen-based alert comparison.
+- In an installed Android build, verify actual heads-up banners and sound while foregrounded,
+  tap navigation to Facilities, and live Developer Tools updates without viewer-triggered fetches.
+  Review all themes, narrow/landscape layouts, large text and TalkBack row origin/expanded state.
+- iOS retains native facility fetching; web retains the official-link fallback. Diagnostics and
+  notification tests remain Android-only. Exports do not establish native notification behavior.
+
+### Foreground implementation checks — 2026-11-13
+
+- Facility assertions and API regression assertions passed, including foreground origin/trigger
+  metadata, shared readers, cancellation, failed-delivery retry, permission denial, favorites scope,
+  and foreground alert comparison despite background scheduling failure.
+- TypeScript and Android/iOS/web bundle exports passed. Network-enabled `npm run check` stops at
+  dependency validation: 11 existing Expo packages have newer expected SDK patch releases.
+  Standalone Expo Doctor passed 19/20 checks, failing the same dependency alignment check.
+  No dependencies were changed for this feature.
+- Source review using Impeccable's native audit and React guidance found no confirmed new UI
+  issues: Material semantic colors, wrapping rows, 56-unit targets, origin labels and expanded
+  accessibility state are retained. iOS/web keep the Android availability explanation; dynamic
+  device layout and assistive-technology checks require runtime evidence.
+
+### S26 Ultra foreground runtime checks — 2026-11-13
+
+- Started `Samsung_Galaxy_S26_Ultra_API_36` and verified its AVD identity, 1440×3120 display
+  and 480 dpi. Its missing Samsung skin initially caused a 320×480 fallback; an explicit display
+  argument corrected it. This is Google's API 36 image, without Samsung One UI.
+- Generated and built a debug Android client, installed it over the existing app, and served
+  current source through Metro. The build passed after configuring the local Android SDK path.
+- A temporary SKM baseline exercised a real accessible outage; a labeled synthetic missing
+  facility exercised recovery. Startup, screen-focus and manual foreground runs completed with
+  one submitted notification, and Android showed both event types in the notification shade.
+  The transient heads-up popup was not observed in the captured frames, including an immediate
+  test notification. Banner/sound flags and channel importance were verified; audible sound and
+  heads-up presentation remain unconfirmed. No in-app popup was added.
+- Developer Tools showed legacy background rows and new foreground rows. Native accessibility
+  metadata included origin and expanded state. Light, dark and Little Twin Stars captures,
+  130% text and landscape showed wrapping text and accessible scrolling without new confirmed
+  layout issues. Full TalkBack traversal, tablets and iOS runtime were not tested.
+- Restored original favorites, alert preferences/baselines, polling interval, appearance, OS night
+  mode, text scale and rotation. Retained diagnostic history from the checks. The S26 Ultra AVD
+  and Metro remain running for further testing. Evidence: `/private/tmp/mtr-foreground-qa/`.
+
+### Version 2.5.2 release preparation — 2026-12-09
+
+- App/package version is 2.5.2 and Android versionCode is 11.
+- Aligned packages with Expo SDK 58 recommendations using `expo install --fix`.
+  Context7 served Expo 58.0.24 documentation for the previously installed 58.0.23.
+- TypeScript, dependency validation and all 20 online Expo Doctor checks passed.
+  Both API/facility regression scripts passed, including foreground notification checks.
+- npm audit reports seven advisories, including one high and one critical. The critical
+  cross-spawn findings concern Windows command execution. No forced fixes were applied.

@@ -20,10 +20,10 @@ function ThemedLayout() {
     const baseTheme = preference === "little-twin-stars" ? littleTwinStarsTheme : dark ? darkTheme : lightTheme;
     const [reduceMotion, setReduceMotion] = useState(false);
     useEffect(() => {
-        const initialize = () => { void initializeFacilityNotifications().catch(error => console.warn("Facility monitor", error)); };
+        const initialize = (trigger: "startup" | "resume" = "startup") => { void initializeFacilityNotifications(trigger).catch(error => console.warn("Facility monitor", error)); };
         initialize();
         const appState = AppState.addEventListener("change", state => {
-            if (state === "active") initialize();
+            if (state === "active") initialize("resume");
             else stopFacilityForegroundChecks();
         });
         const unsubscribe = subscribeToFacilityNotifications(() => router.navigate("/facilities"));
