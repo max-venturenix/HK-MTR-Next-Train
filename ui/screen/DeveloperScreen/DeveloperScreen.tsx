@@ -6,7 +6,7 @@ import {Button, Divider, Icon, Text, TouchableRipple, useTheme} from "react-nati
 import {FacilityActivity, getFacilityActivity} from "../../../services/facilityActivityLog";
 import {sendTestNotification} from "../../../services/facilityNotifications";
 import {mtrStationInfo} from "../../../data/MTRStationInfo";
-import {formatPlatformDirections} from "../../../data/platformDirections";
+import {facilityPlatformLine, formatPlatformDirections} from "../../../data/platformDirections";
 import {layout} from "../../theme";
 
 const stageLabels = {started: "Incomplete", requesting: "Incomplete", "feed-read": "Incomplete",
@@ -127,7 +127,7 @@ export default function DeveloperScreen() {
                         {item.facilities?.map((facility, index) => {
                             const field = (key: "name" | "location" | "message") => {
                                 if (facility.english?.[key]) return facility.english[key];
-                                const value = formatPlatformDirections(facility[key], facility.stationCode, facility.name + facility.location);
+                                const value = formatPlatformDirections(facility[key], facility.stationCode, facilityPlatformLine(facility.stationCode, facility));
                                 return value === facility[key] ? `Source text · ${value}` : value;
                             };
                             return <View key={index} style={{gap: 4}}>

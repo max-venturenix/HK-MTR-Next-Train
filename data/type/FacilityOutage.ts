@@ -5,6 +5,7 @@ export interface FacilityOutage {
     facilityType: string;
     name: string;
     location: string;
+    platform?: string;
     message: string;
     english?: {name: string; location: string; message: string};
     alternative: string;

@@ -1,9 +1,10 @@
 import {FacilityOutage} from "./type/FacilityOutage";
 import {isAccessibleFacility} from "./facilityOutages";
+import {facilityPlatformLine} from "./platformDirections";
 
 export type AlertScope = "favorites" | "all";
 export type FacilityAlertEvent = "outage" | "recovery";
-export type FacilityAlertDetails = Pick<FacilityOutage, "name" | "location">;
+export type FacilityAlertDetails = Pick<FacilityOutage, "name" | "location"> & {line?: string | null};
 export interface FacilityAlertState {
     enabled: boolean;
     scope: AlertScope;
@@ -13,6 +14,10 @@ export interface FacilityAlertState {
 export const initialAlertState = (): FacilityAlertState => ({enabled: false, scope: "favorites", stations: {}});
 export const facilityKey = (notice: FacilityOutage) =>
     JSON.stringify([notice.stationCode, notice.facilityId || notice.id]);
+
+function alertDetails(notice: FacilityOutage): FacilityAlertDetails {
+    return {name: notice.name, location: notice.location, line: facilityPlatformLine(notice.stationCode, notice) ?? null};
+}
 
 export function retainAlertStations(state: FacilityAlertState, monitored: string[]): FacilityAlertState {
     const stations: Record<string, string[]> = Object.assign(Object.create(null),
@@ -36,7 +41,7 @@ export async function compareFacilityAlerts(state: FacilityAlertState, notices: 
         const previous = next.stations[code];
         if (previous === undefined) next.stations[code] = accessible.map(([key]) => key);
         for (const [key, notice] of current) {
-            if (next.stations[code].includes(key)) details[key] = {name: notice.name, location: notice.location};
+            if (next.stations[code].includes(key)) details[key] = alertDetails(notice);
         }
         await persist();
         if (previous === undefined) continue;
@@ -45,7 +50,7 @@ export async function compareFacilityAlerts(state: FacilityAlertState, notices: 
         for (const event of ["outage", "recovery"] as const) {
             const keys = event === "outage" ? fresh.map(([key]) => key) : recovered;
             if (!keys.length) continue;
-            const facilities = event === "outage" ? fresh.map(([, notice]) => ({name: notice.name, location: notice.location})) :
+            const facilities = event === "outage" ? fresh.map(([, notice]) => alertDetails(notice)) :
                 keys.map(key => details[key]);
             const before = next.stations[code];
             next.stations[code] = event === "outage" ? [...before, ...keys] : before.filter(key => !keys.includes(key));

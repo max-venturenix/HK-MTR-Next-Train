@@ -31,6 +31,12 @@ for (const [station, input, expected] of [
     ["KOT", "東鐵綫1號月台及觀塘線2號月台", "東鐵綫1號月台（往羅湖／落馬洲方向）及觀塘線2號月台（往黃埔方向）"],
     ["MEF", "大堂和1號月台", "大堂和1號月台（屯馬綫往屯門方向或荃灣綫往荃灣方向）"],
     ["KOT", "2號月台", "2號月台（東鐵綫往金鐘方向或觀塘綫往黃埔方向）"],
+    ["KOT", "1號月台（往羅湖／落馬洲方向）", "1號月台（東鐵綫往羅湖／落馬洲方向）"],
+    ["KOT", "往落馬洲方向的1號月台", "東鐵綫往落馬洲方向的1號月台"],
+    ["MEF", "2號月台往中環方向", "荃灣綫2號月台往中環方向"],
+    ["MEF", "1號月台（往中環方向）", "1號月台（往中環方向）"],
+    ["KOT", "1號月台（往羅湖/調景嶺方向）", "1號月台（往羅湖/調景嶺方向）"],
+    ["MEF", "2號月台。請改乘屯馬綫", "2號月台（屯馬綫往烏溪沙方向或荃灣綫往中環方向）。請改乘屯馬綫"],
     ["NOP", "4號月台", "4號月台（落客專用）"],
     ["DIS", "9號月台", "9號月台"],
     ["XYZ", "1號月台", "1號月台"]
@@ -41,11 +47,24 @@ for (const [station, input, expected] of [
 const platformNotice = {...feed.notices[0], stationCode: "MEF", name: "屯馬綫升降機", location: "大堂及2號月台",
     message: "2號月台設施維修", alternative: "請使用1號月台升降機", remarks: "2號月台"};
 const displayed = groupFacilityOutages([platformNotice], false, "", "MEF")[0].data[0];
-assert.equal(displayed.location, "大堂及2號月台（往烏溪沙方向）");
-assert.equal(displayed.message, "2號月台（往烏溪沙方向）設施維修");
-assert.equal(displayed.alternative, "請使用1號月台（往屯門方向）升降機");
-assert.equal(displayed.remarks, "2號月台（往烏溪沙方向）");
+assert.equal(displayed.location, "大堂及2號月台（屯馬綫往烏溪沙方向）");
+assert.equal(displayed.message, "2號月台（屯馬綫往烏溪沙方向）設施維修");
+assert.equal(displayed.alternative, "請使用1號月台（屯馬綫往屯門方向或荃灣綫往荃灣方向）升降機");
+assert.equal(displayed.remarks, "2號月台（屯馬綫往烏溪沙方向或荃灣綫往中環方向）");
 assert.equal(platformNotice.location, "大堂及2號月台");
+const qualified = api.parseFacilityOutageFeed(xml(notice("line-test", "MEF").replace("</outagemessage>",
+    "<platform_tc>2號月台（往中環方向）</platform_tc><location_tc>大堂及2號月台</location_tc></outagemessage>"))).notices[0];
+const locationOf = changes => groupFacilityOutages([{...qualified, ...changes}], false)[0].data[0].location;
+const singleLine = "大堂及2號月台（荃灣綫往中環方向）";
+const eitherLine = "大堂及2號月台（屯馬綫往烏溪沙方向或荃灣綫往中環方向）";
+assert.equal(locationOf({}), singleLine);
+assert.equal(locationOf({platform: "往中環方向"}), singleLine);
+assert.equal(locationOf({platform: "", message: "2號月台（往中環方向）的升降機暫停使用。"}), singleLine);
+assert.equal(locationOf({platform: "", message: "請使用2號月台（往中環方向）的升降機。"}), eitherLine);
+assert.equal(locationOf({platform: "", message: "升降機維修，使用2號月台（往中環方向）可繞道前往。"}), eitherLine);
+assert.equal(locationOf({platform: "", alternative: "請使用2號月台（往中環方向）"}), eitherLine);
+assert.equal(locationOf({platform: "", message: "可於金鐘站2號月台（往中環方向）轉乘。"}), eitherLine);
+assert.equal(locationOf({name: "屯馬綫升降機"}), eitherLine);
 assert.equal(feed.notices.length, 1);
 assert.equal(feed.notices[0].name, "升降機");
 assert.equal(feed.notices[0].message, "維修");
@@ -512,6 +531,16 @@ async function verifyAlerts() {
     assert.equal(deliveries.at(-1).data.kind, "facility-recovery");
     assert.ok(deliveries.at(-1).body.includes(interchangeLocation));
     await monitor.setAlertSettings(false, "all");
+    favorites = ["MEF"];
+    await monitor.setAlertSettings(true, "favorites");
+    notices = [qualified];
+    await monitor.initializeFacilityNotifications();
+    assert.ok(deliveries.at(-1).body.includes(singleLine));
+    notices = [];
+    await monitor.initializeFacilityNotifications();
+    assert.equal(deliveries.at(-1).data.kind, "facility-recovery");
+    assert.ok(deliveries.at(-1).body.includes(singleLine));
+    await monitor.setAlertSettings(false, "all");
     console.log("Android monitor baselines, grouping, deduplication, failures, scope, permission and cancellation assertions passed.");
 }
 async function verifyRecoveryComparison() {
@@ -534,7 +563,7 @@ async function verifyRecoveryComparison() {
     assert.equal(events.length, 0, "classification and notice wording do not imply recovery");
     await check([b]);
     assert.equal(events.at(-1).event, "recovery");
-    assert.deepEqual(events.at(-1).facilities, [{name: a.name, location: a.location}]);
+    assert.deepEqual(events.at(-1).facilities, [{name: a.name, location: a.location, line: null}]);
     await check([b]);
     assert.equal(events.length, 1);
     rejectEvent = "recovery";

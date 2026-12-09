@@ -11,7 +11,14 @@ with the in-app location. 火炭 3號及4號月台 share 往金鐘方向. On a m
 each number should carry its own label. An explicitly supplied MTR direction takes precedence.
 At 九龍塘, an unqualified 2號月台 should show「東鐵綫往金鐘方向或觀塘綫往黃埔方向」.
 Check the same text in the app and in outage and recovery alerts. An explicitly named line
-should show only its own direction.
+should show only its own direction. At 美孚, check that a location of「大堂及2號月台」
+with an affected platform of「2號月台（往中環方向）」shows「荃灣綫往中環方向」in the
+app and both Android alerts. If only an alternative route names that destination, the
+affected platform should still list both lines.
+
+A controlled Android API 36 test confirmed that a 九龍塘 notice with「1號月台（往落馬洲方向）」
+in the feed's platform field selected 東鐵綫 in the station view, outage alert, and recovery alert.
+At 美孚, naming 荃灣綫 only in alternative travel instructions preserved both options in all three.
 
 On 2026-12-09 an Android API 36 emulator showed 上環「東面大堂和2號月台（往堅尼地城方向）」
 on the station screen and in the expanded outage notification. The main 設施 tab showed

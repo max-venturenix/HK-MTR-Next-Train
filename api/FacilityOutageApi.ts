@@ -41,7 +41,7 @@ export function parseFacilityOutageFeed(xml: string): FacilityOutageFeed {
         if (!id || !stationCode || !bilingual("facilityname") || !bilingual("message")) throw new Error("Incomplete outage notice");
         const phone = text(row.phonenumber).replace(/\s/g, "");
         return {id, stationCode, facilityId: text(row.facilityid), facilityType: text(row.facilitytype),
-            name: bilingual("facilityname"), location: bilingual("location"), message: bilingual("message"),
+            name: bilingual("facilityname"), location: bilingual("location"), platform: text(row.platform_tc) || undefined, message: bilingual("message"),
             english: {name: text(row.facilityname), location: text(row.location), message: text(row.message)},
             alternative: bilingual("alternative"), remarks: bilingual("remarks"),
             phone: /^(?:\+?852)?\d{8}$/.test(phone) ? phone : undefined,

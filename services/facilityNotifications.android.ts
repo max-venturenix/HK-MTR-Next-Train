@@ -8,7 +8,7 @@ import {retryAfter} from "../api/MTRApi";
 import {getFacilityOutages, InvalidFacilityFeedError} from "../api/FacilityOutageApi";
 import {getFavoriteStations} from "../api/FrequentStationsApi";
 import {mtrStationInfo} from "../data/MTRStationInfo";
-import {formatPlatformDirections} from "../data/platformDirections";
+import {facilityPlatformLine, formatPlatformDirections} from "../data/platformDirections";
 import {AlertScope, compareFacilityAlerts, FacilityAlertState, initialAlertState, retainAlertStations} from "../data/facilityAlertMonitor";
 
 import {isAccessibleFacility} from "../data/facilityOutages";
@@ -162,9 +162,9 @@ async function check(state: FacilityAlertState, activity?: FacilityActivity, sig
         const name = Object.hasOwn(mtrStationInfo, stationCode) ? mtrStationInfo[stationCode].chineseName : stationCode;
         const labels = facilities.map(facility => {
             if (!facility) return "已記錄的無障礙設施";
-            const context = facility.name + facility.location;
-            const facilityName = formatPlatformDirections(facility.name, stationCode, context);
-            const location = formatPlatformDirections(facility.location, stationCode, context);
+            const line = facility.line === undefined ? facilityPlatformLine(stationCode, facility) : facility.line ?? undefined;
+            const facilityName = formatPlatformDirections(facility.name, stationCode, line);
+            const location = formatPlatformDirections(facility.location, stationCode, line);
             if (location.includes("（")) return `${facilityName} · ${location}`;
             return location ? `${facilityName}（${location}）` : facilityName;
         }).join("、");

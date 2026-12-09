@@ -98,7 +98,9 @@ MTR's AJ/VJ/HJ/MJ families. All facilities also includes escalators and unknown 
 Numbered platforms in Traditional Chinese facility notices and Android outage/recovery alerts
 use the same offline lookup in `data/json/platform_directions.json`. Its keys are the outage
 station code and physical platform number. At 九龍塘 and 美孚 both lines reuse numbers 1 and 2,
-so a third key identifies the line. When the notice leaves the line unclear, the app and
+so a third key identifies the line. The app checks the facility name, location, and MTR's
+`platform_tc` field. A destination attached to the affected platform can identify its line.
+The alternative route is formatted independently. Android retains the resolved line for recovery alerts. When the notice leaves the line unclear, the app and
 Android alerts list each matching line and its direction, joined by「或」. Missing entries retain MTR's wording.
 Platforms that share a direction can share one label, e.g. 火炭「3號及4號月台（往金鐘方向）」.
 Arrival-only and reserve platforms carry their role. The app formats the text for display and
